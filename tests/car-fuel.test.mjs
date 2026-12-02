@@ -60,9 +60,16 @@ test("fuel logging supports optional details and multi-fill consumption", async 
       assert.equal(result.distance, 1000);
       assert.equal(result.fuel, 48000);
       assert.equal(result.consumptionEstimated, false);
-      assert.deepEqual(result.periods, [
-        { endId: "3", km: 1000, liters: 60, paid: 36000, fills: 2 },
-      ]);
+      assert.deepEqual(
+        result.periods.map(({ endId, km, liters, paid, fills }) => ({
+          endId,
+          km,
+          liters,
+          paid,
+          fills,
+        })),
+        [{ endId: "3", km: 1000, liters: 60, paid: 36000, fills: 2 }],
+      );
       assert.deepEqual(totals([entries[2], entries[0], entries[1]]), result);
       assert.equal(entries[1].odometer, undefined);
       assert.equal(entries[2].km, null);
@@ -128,15 +135,16 @@ test("fuel logging supports optional details and multi-fill consumption", async 
   );
 
   await t.test(
-    "confirmed periods take priority over estimates and use weighted totals",
+    "all known disjoint periods contribute to the weighted total",
     () => {
       const entries = trip();
       entries.push(
         fill(4, { odometer: 121500, liters: 40, fullTank: true }),
         fill(5, { odometer: 121600, liters: 100 }),
       );
-      assert.equal(totals(entries).consumption, (100 / 1500) * 100);
-      assert.equal(totals(entries).consumptionEstimated, false);
+      assert.equal(totals(entries).consumption, (200 / 1600) * 100);
+      assert.equal(totals(entries).consumptionEstimated, true);
+      assert.equal(totals(entries).periods.length, 3);
       assert.equal(totals(entries).distance, 1600);
     },
   );

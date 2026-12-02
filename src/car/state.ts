@@ -26,6 +26,7 @@ export type Car = {
   name: string;
   entries: CarEntry[];
   value: number;
+  fuelType?: "petrol" | "diesel";
   charges?: Charge[];
   taxInput?: TaxInput;
 };
@@ -113,6 +114,9 @@ function validVehicle(data: Car) {
     normalizeCarName(data.name).length > 0 &&
     data.name.length <= 80 &&
     nonnegative(data.value) &&
+    (data.fuelType === undefined ||
+      data.fuelType === "petrol" ||
+      data.fuelType === "diesel") &&
     Array.isArray(data.entries) &&
     data.entries.every(validCarEntry) &&
     (data.charges === undefined || validCharges(data.charges)) &&
@@ -168,15 +172,23 @@ export function carTotals(entries: readonly CarEntry[], value: number) {
     fuelPerKm: comparableDistance ? comparablePaid / comparableDistance : null,
     consumptionEstimated: usage.estimated,
     periods: usage.periods,
+    consumedKm: comparableDistance,
+    consumedLiters: comparableLiters,
+    latestPeriod: usage.latestPeriod,
   };
 }
 
 export type FuelPeriod = {
+  startId: string | null;
+  startDate: string | null;
   endId: string;
+  endDate: string;
   km: number;
   liters: number;
   paid: number;
   fills: number;
+  estimated: boolean;
+  odometerBased: boolean;
 };
 
 export function fuelUsage(entries: readonly CarEntry[]) {
@@ -216,21 +228,46 @@ export function fuelUsage(entries: readonly CarEntry[]) {
           : null;
     if (km === null || km <= 0) return null;
     return {
+      startId: fills[start].id,
+      startDate: fills[start].date,
       endId: fills[end].id,
+      endDate: fills[end].date,
       km,
       liters: rows.reduce((sum, row) => sum + row.liters!, 0),
       paid: rows.reduce((sum, row) => sum + row.paid, 0),
       fills: rows.length,
+      estimated: !(full[start] && full[end]),
+      odometerBased:
+        fills[start].odometer !== undefined &&
+        fills[end].odometer !== undefined,
     };
   }
 
-  function collect(measured: boolean) {
+  function collect(
+    mode: "measured" | "estimated" | "odometer",
+    blocked = new Set<number>(),
+  ) {
     const periods: FuelPeriod[] = [];
     const covered = new Set<number>();
     let start: number | null = null;
     for (let end = 0; end < fills.length; end++) {
-      if (measured ? !full[end] : odometers[end] === null) continue;
+      if (
+        mode === "measured"
+          ? !full[end]
+          : mode === "odometer"
+            ? fills[end].odometer === undefined
+            : odometers[end] === null
+      )
+        continue;
       if (start !== null) {
+        if (
+          fills
+            .slice(start + 1, end + 1)
+            .some((_, index) => blocked.has(start! + 1 + index))
+        ) {
+          start = end;
+          continue;
+        }
         const period = interval(start, end);
         if (period) {
           periods.push(period);
@@ -250,37 +287,51 @@ export function fuelUsage(entries: readonly CarEntry[]) {
       }
       start = end;
     }
-    for (const [index, fill] of fills.entries()) {
-      const previousOdometer = odometers[index - 1];
-      const currentOdometer = odometers[index];
-      if (
-        !covered.has(index) &&
-        !(
-          previousOdometer != null &&
-          currentOdometer !== null &&
-          currentOdometer <= previousOdometer
-        ) &&
-        (!measured || fill.full) &&
-        fill.km !== null &&
-        fill.km > 0 &&
-        fill.liters !== null
-      ) {
-        periods.push({
-          endId: fill.id,
-          km: fill.km,
-          liters: fill.liters,
-          paid: fill.paid,
-          fills: 1,
-        });
+    if (mode !== "odometer")
+      for (const [index, fill] of fills.entries()) {
+        const previousOdometer = odometers[index - 1];
+        const currentOdometer = odometers[index];
+        if (
+          !covered.has(index) &&
+          !blocked.has(index) &&
+          !(
+            previousOdometer != null &&
+            currentOdometer !== null &&
+            currentOdometer <= previousOdometer
+          ) &&
+          (mode !== "measured" || fill.full) &&
+          fill.km !== null &&
+          fill.km > 0 &&
+          fill.liters !== null
+        ) {
+          periods.push({
+            startId: fills[index - 1]?.id ?? null,
+            startDate: fills[index - 1]?.date ?? null,
+            endId: fill.id,
+            endDate: fill.date,
+            km: fill.km,
+            liters: fill.liters,
+            paid: fill.paid,
+            fills: 1,
+            estimated: !fill.full,
+            odometerBased: false,
+          });
+          covered.add(index);
+        }
       }
-    }
-    return periods;
+    return { periods, covered };
   }
 
-  // Prefer confirmed full-to-full intervals; estimates never dilute them.
-  const measured = collect(true);
-  const periods = measured.length ? measured : collect(false);
-  const estimated = measured.length === 0 && periods.length > 0;
+  // Prefer full-to-full measurements where available, then fill uncovered
+  // trips with estimates. Every purchase and distance is included at most once.
+  const measured = collect("measured");
+  const estimates = collect("estimated", measured.covered);
+  const order = new Map(fills.map((fill, index) => [fill.id, index]));
+  const periods = [...measured.periods, ...estimates.periods].sort(
+    (a, b) => order.get(a.endId)! - order.get(b.endId)!,
+  );
+  const estimated = periods.some((period) => period.estimated);
+  const latestPeriod = collect("odometer").periods.at(-1) ?? null;
   let distance = 0;
   let previous: number | null = null;
   let pendingKm = 0;
@@ -297,5 +348,5 @@ export function fuelUsage(entries: readonly CarEntry[]) {
     previous = current;
     pendingKm = 0;
   }
-  return { distance: distance + pendingKm, periods, estimated };
+  return { distance: distance + pendingKm, periods, estimated, latestPeriod };
 }

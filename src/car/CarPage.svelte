@@ -17,6 +17,9 @@
   import CarCharges from "./CarCharges.svelte";
   import CarGuide from "./CarGuide.svelte";
   import CarInsights from "./CarInsights.svelte";
+  import CarConsumption from "./CarConsumption.svelte";
+  import CarMonthly from "./CarMonthly.svelte";
+  import CarEmissions from "./CarEmissions.svelte";
   import CarPicker from "./CarPicker.svelte";
   import CarTax from "./CarTax.svelte";
   import { chargeNames, type Charge } from "./charges";
@@ -112,6 +115,11 @@
 
   function renameCar(name: string) {
     car.name = name;
+    disk.save(data);
+  }
+
+  function setFuelType(fuelType: typeof car.fuelType) {
+    car.fuelType = fuelType;
     disk.save(data);
   }
 
@@ -587,13 +595,22 @@
     />
   {/key}
 
+  {#key car.id}
+    <CarConsumption {totals} />
+    <CarMonthly entries={car.entries} periods={totals.periods} {now} />
+    <CarEmissions
+      fuelType={car.fuelType}
+      periods={totals.periods}
+      onchange={setFuelType}
+    />
+  {/key}
+
   <section class="card" aria-labelledby="car-stats">
     <h2 id="car-stats">Mit jelent ez az úton?</h2>
     <p class="expense-subtitle">
-      Két tele tankolás között az összes köztes tankolás literét és árát
-      összeadjuk; a kezdő tankolás nem számít bele. Elég a két végpont óraállása
-      vagy a teljes szakasz megadott útadata. Tele tankos végpontok nélkül az
-      eredmény becslés.
+      A számolható utak összes literéből, forintjából és kilométeréből készül. A
+      tele tankolások között mért szakaszokhoz hozzáadjuk a többi ismert út
+      becslését is, átfedés nélkül.
     </p>
     {#if totals.consumption !== null && totals.fuelPerKm !== null}
       <ExpenseMetrics
@@ -628,8 +645,7 @@
           eltérhet a tényleges fogyasztástól. Pontosabb átlaghoz jelöld a tele
           tankolásokat.
         {:else}
-          Az átlag csak a teljes adatokkal lezárt, tele tankolások közötti
-          utakból készül; a hiányos és a még le nem zárt szakaszok kimaradnak.
+          A hiányos és a még le nem zárt szakaszok kimaradnak.
         {/if}
       </p>
     {/if}
@@ -710,7 +726,7 @@
                   · Tele tank{/if}
                 {#if periods.has(item.id)}
                   {@const period = periods.get(item.id)!}
-                  {` · ${totals.consumptionEstimated ? "Becsült fogyasztás: " : "Fogyasztás: "}${fmt((period.liters / period.km) * 100, 2, 0)} l/100 km (${period.fills} tankolás, ${fmt(period.km, 2, 0)} km)`}
+                  {` · ${period.estimated ? "Becsült fogyasztás: " : "Fogyasztás: "}${fmt((period.liters / period.km) * 100, 2, 0)} l/100 km (${period.fills} tankolás, ${fmt(period.km, 2, 0)} km)`}
                 {/if}
               </p>
             </div>

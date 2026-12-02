@@ -72,6 +72,7 @@ test("PDF backups preserve app data and reject unsafe restores", async (t) => {
   const car = initialCar();
   car.cars.push(createCar("Második autó", "car-2"));
   car.selected = "car-2";
+  car.cars[0].fuelType = "diesel";
   car.cars[0].entries = [
     {
       id: "fuel-1",
