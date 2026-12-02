@@ -9,7 +9,10 @@ export type Fuel = {
   kind: "fuel";
   km: number | null;
   liters: number | null;
+  // Legacy flag: this entry records a complete full-to-full trip.
   full: boolean;
+  // New entries describe the current fill independently of the previous one.
+  fullTank?: boolean;
 };
 export type CarEntry = {
   id: string;
@@ -76,8 +79,7 @@ export function validCarEntry(item: CarEntry) {
         (item.liters === null ||
           (nonnegative(item.liters, 1e5) && item.liters > 0)) &&
         typeof item.full === "boolean" &&
-        (!item.full ||
-          (item.km !== null && item.km > 0 && item.liters !== null))
+        (item.fullTank === undefined || typeof item.fullTank === "boolean")
       : item.kind === "expense" &&
         typeof item.name === "string" &&
         item.name.trim().length > 0 &&
@@ -135,22 +137,22 @@ export function validCar(value: unknown): value is CarState {
 export function carTotals(entries: readonly CarEntry[], value: number) {
   let fuel = 0,
     other = 0,
-    distance = 0,
     comparableDistance = 0,
     comparableLiters = 0,
     comparablePaid = 0;
+  const usage = fuelUsage(entries);
   for (const item of entries) {
     if (item.kind === "expense") {
       other += item.paid;
       continue;
     }
     fuel += item.paid;
-    distance += item.km ?? 0;
-    if (item.full && item.km !== null && item.liters !== null) {
-      comparableDistance += item.km;
-      comparableLiters += item.liters;
-      comparablePaid += item.paid;
-    }
+  }
+  const distance = usage.distance;
+  for (const period of usage.periods) {
+    comparableDistance += period.km;
+    comparableLiters += period.liters;
+    comparablePaid += period.paid;
   }
   const wearPerKm = (value * 0.002) / 1000;
   return {
@@ -164,5 +166,136 @@ export function carTotals(entries: readonly CarEntry[], value: number) {
       ? (comparableLiters / comparableDistance) * 100
       : null,
     fuelPerKm: comparableDistance ? comparablePaid / comparableDistance : null,
+    consumptionEstimated: usage.estimated,
+    periods: usage.periods,
   };
+}
+
+export type FuelPeriod = {
+  endId: string;
+  km: number;
+  liters: number;
+  paid: number;
+  fills: number;
+};
+
+export function fuelUsage(entries: readonly CarEntry[]) {
+  const fills = entries
+    .filter((entry): entry is CarEntry & Fuel => entry.kind === "fuel")
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const odometers: (number | null)[] = [];
+  for (const [index, fill] of fills.entries()) {
+    const previous = odometers[index - 1];
+    odometers.push(
+      fill.odometer ??
+        (previous != null && fill.km !== null ? previous + fill.km : null),
+    );
+  }
+  const full = fills.map(
+    (fill, index) => fill.fullTank ?? (fill.full || !!fills[index + 1]?.full),
+  );
+
+  function interval(start: number, end: number): FuelPeriod | null {
+    const rows = fills.slice(start + 1, end + 1);
+    if (rows.some((row) => row.liters === null)) return null;
+    // An odometer reset must never turn into a plausible positive trip.
+    let previous: number | null = null;
+    for (let index = start; index <= end; index++) {
+      const current = odometers[index];
+      if (current === null) continue;
+      if (previous !== null && current < previous) return null;
+      previous = current;
+    }
+    const opening = odometers[start];
+    const closing = odometers[end];
+    const km =
+      opening !== null && closing !== null
+        ? closing - opening
+        : rows.every((row) => row.km !== null)
+          ? rows.reduce((sum, row) => sum + row.km!, 0)
+          : null;
+    if (km === null || km <= 0) return null;
+    return {
+      endId: fills[end].id,
+      km,
+      liters: rows.reduce((sum, row) => sum + row.liters!, 0),
+      paid: rows.reduce((sum, row) => sum + row.paid, 0),
+      fills: rows.length,
+    };
+  }
+
+  function collect(measured: boolean) {
+    const periods: FuelPeriod[] = [];
+    const covered = new Set<number>();
+    let start: number | null = null;
+    for (let end = 0; end < fills.length; end++) {
+      if (measured ? !full[end] : odometers[end] === null) continue;
+      if (start !== null) {
+        const period = interval(start, end);
+        if (period) {
+          periods.push(period);
+          for (let index = start + 1; index <= end; index++) covered.add(index);
+          start = end;
+          continue;
+        }
+        // Keep a known full-tank opening across fills with no odometer.
+        // A missing volume or a reset breaks the usable interval instead.
+        const rows = fills.slice(start + 1, end + 1);
+        if (
+          odometers[start] !== null &&
+          odometers[end] === null &&
+          rows.every((row) => row.liters !== null)
+        )
+          continue;
+      }
+      start = end;
+    }
+    for (const [index, fill] of fills.entries()) {
+      const previousOdometer = odometers[index - 1];
+      const currentOdometer = odometers[index];
+      if (
+        !covered.has(index) &&
+        !(
+          previousOdometer != null &&
+          currentOdometer !== null &&
+          currentOdometer <= previousOdometer
+        ) &&
+        (!measured || fill.full) &&
+        fill.km !== null &&
+        fill.km > 0 &&
+        fill.liters !== null
+      ) {
+        periods.push({
+          endId: fill.id,
+          km: fill.km,
+          liters: fill.liters,
+          paid: fill.paid,
+          fills: 1,
+        });
+      }
+    }
+    return periods;
+  }
+
+  // Prefer confirmed full-to-full intervals; estimates never dilute them.
+  const measured = collect(true);
+  const periods = measured.length ? measured : collect(false);
+  const estimated = measured.length === 0 && periods.length > 0;
+  let distance = 0;
+  let previous: number | null = null;
+  let pendingKm = 0;
+  for (const [index, fill] of fills.entries()) {
+    const current = odometers[index];
+    if (current === null) {
+      pendingKm += fill.km ?? 0;
+      continue;
+    }
+    distance +=
+      previous === null
+        ? pendingKm + (fill.km ?? 0)
+        : Math.max(0, current - previous);
+    previous = current;
+    pendingKm = 0;
+  }
+  return { distance: distance + pendingKm, periods, estimated };
 }

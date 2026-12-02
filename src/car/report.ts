@@ -20,7 +20,7 @@ export function carReport(data: CarState, detailed: boolean): Report {
             .sort((a, b) => a.date.localeCompare(b.date))
             .map((item) => [
               item.date,
-              `${item.kind === "fuel" ? (item.full ? "Tankolás (tele)" : "Tankolás") : item.name}${item.odometer === undefined ? "" : `; óra: ${quantity(item.odometer, "km", 2)}`}`,
+              `${item.kind === "fuel" ? ((item.fullTank ?? item.full) ? "Tankolás (tele)" : "Tankolás") : item.name}${item.odometer === undefined ? "" : `; óra: ${quantity(item.odometer, "km", 2)}`}`,
               quantity(item.paid, "", 0),
               quantity(item.kind === "fuel" ? item.km : null, "", 2),
               quantity(item.kind === "fuel" ? item.liters : null, "", 2),
@@ -33,12 +33,17 @@ export function carReport(data: CarState, detailed: boolean): Report {
                   ["Összes kifizetés", quantity(totals.paid, "Ft", 0)],
                   ["Rögzített megtett út", quantity(totals.distance, "km", 2)],
                   [
-                    "Tele tankolások közötti fogyasztás",
+                    totals.consumptionEstimated
+                      ? "Becsült átlagfogyasztás"
+                      : "Tele tankolások közötti fogyasztás",
                     quantity(totals.consumption, "l/100 km", 2),
                   ],
                   ["Autó megadott értéke", quantity(car.value, "Ft", 0)],
                   ["Becsült értékvesztés", quantity(totals.wear, "Ft", 0)],
                 ],
+                note: totals.consumptionEstimated
+                  ? "A fogyasztás becslés: a tankban maradó üzemanyag mennyisége nem ismert."
+                  : "A fogyasztás a teljes adatokkal lezárt, tele tankolások közötti utakból készül, a köztes tankolásokat is beleszámítva.",
               }
             : undefined,
         },

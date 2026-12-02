@@ -80,6 +80,9 @@
       : enteredOdometer,
   );
   let totals = $derived(carTotals(car.entries, car.value));
+  let periods = $derived(
+    new Map(totals.periods.map((period) => [period.endId, period])),
+  );
   let log = $derived(
     [...car.entries].reverse().sort((a, b) => b.date.localeCompare(a.date)),
   );
@@ -194,7 +197,7 @@
       km = item.km === null ? "" : String(item.km);
       changed = km && !odometer ? "km" : odometer && !km ? "odometer" : null;
       liters = item.liters === null ? "" : String(item.liters);
-      full = item.full;
+      full = item.fullTank ?? item.full;
     } else {
       name = item.name;
     }
@@ -243,6 +246,7 @@
       error = "Adj meg pozitív literárat, vagy hagyd üresen a mezőt.";
       return;
     }
+    const original = car.entries.find((entry) => entry.id === editing);
     const item: CarEntry =
       kind === "fuel"
         ? {
@@ -254,14 +258,13 @@
               : unitPrice.trim()
                 ? common.paid / price
                 : null,
-            full,
+            full: full && original?.kind === "fuel" && original.full,
+            fullTank: full,
           }
         : { ...common, kind, name: name.trim() };
     if (!validCarEntry(item)) {
       error =
-        full && kind === "fuel"
-          ? "A fogyasztás számításához add meg a megtett utat és a litert vagy literárat. Ellenőrizd a dátumot és az összeget is."
-          : "Ellenőrizd a dátumot, a pozitív összeget és a többi megadott mezőt.";
+        "Ellenőrizd a dátumot, a pozitív összeget és a többi megadott mezőt.";
       return;
     }
     const owner = car.id;
@@ -385,8 +388,8 @@
       {editing ? "Kiadás szerkesztése" : "Autós kiadás rögzítése"}
     </h2>
     <p class="expense-subtitle">
-      A fizetett összeg önmagában is menthető. A fogyasztáshoz add meg a megtett
-      utat és a tankolt mennyiséget is.
+      Csak a dátum és a pozitív fizetett összeg kötelező. A többi tankolási
+      adatot később is pótolhatod.
     </p>
     <form onsubmit={save} aria-busy={saving}>
       <div class="expense-fields">
@@ -519,7 +522,8 @@
         {:else}
           <p class="field-hint">
             Ha az előző tankolásnál nincs óraállás, a két mezőt külön töltheted
-            ki.
+            ki. A kimaradó óraállásokat a fogyasztásszámítás a későbbi ismert
+            óraállásig egy szakaszként kezeli.
           </p>
         {/if}
         <div class="expense-checkbox">
@@ -529,15 +533,15 @@
               type="checkbox"
               bind:checked={full}
               aria-describedby="car-full-help"
-            /> Két egymást követő tele tankolás közötti út</label
+            /> Tele tankoltam</label
           >
           <Help
             forId="car-full"
             label="Tele tankolás"
             content={{
-              what: "A mostani és az előző tankolás is telire töltötte a tankot, és közben nem tankoltál.",
+              what: "A mostani tankolás végén tele lett a tank. Akkor is jelölheted, ha még nincs óraállás vagy literadat.",
               where:
-                "Jelöld be, ha a most tankolt mennyiség megfelel az úton elfogyasztottnak.",
+                "Két ismert óraállású tele tankolás között a köztes tankolásokat is összeadjuk. Minden köztes mennyiségre szükség van, óraállásra nem.",
             }}
           />
         </div>
@@ -586,18 +590,24 @@
   <section class="card" aria-labelledby="car-stats">
     <h2 id="car-stats">Mit jelent ez az úton?</h2>
     <p class="expense-subtitle">
-      A fogyasztás és a kilométerköltség a tele tankolással mért utak összes
-      literéből, forintjából és kilométeréből készül.
+      Két tele tankolás között az összes köztes tankolás literét és árát
+      összeadjuk; a kezdő tankolás nem számít bele. Elég a két végpont óraállása
+      vagy a teljes szakasz megadott útadata. Tele tankos végpontok nélkül az
+      eredmény becslés.
     </p>
     {#if totals.consumption !== null && totals.fuelPerKm !== null}
       <ExpenseMetrics
         items={[
           {
-            label: "Átlagfogyasztás",
+            label: totals.consumptionEstimated
+              ? "Becsült átlagfogyasztás"
+              : "Átlagfogyasztás",
             value: `${fmt(totals.consumption, 2, 0)} l/100 km`,
           },
           {
-            label: "Üzemanyag kilométerenként",
+            label: totals.consumptionEstimated
+              ? "Becsült üzemanyagköltség kilométerenként"
+              : "Üzemanyag kilométerenként",
             value: `${fmt(totals.fuelPerKm, 2, 0)} Ft/km`,
           },
           {
@@ -607,8 +617,22 @@
         ]}
       />
     {:else}<p class="empty-state">
-        A saját átlagodhoz rögzíts egy két tele tankolás közötti utat.
+        A saját átlagodhoz add meg két tankolás óraállását és a köztes
+        tankolások mennyiségét, vagy egy tankolás megtett útját és mennyiségét.
+        A litert literárból is kiszámoljuk.
       </p>{/if}
+    {#if totals.consumption !== null}
+      <p class="field-hint">
+        {#if totals.consumptionEstimated}
+          A tankban maradó üzemanyag mennyisége nem ismert, ezért a becslés
+          eltérhet a tényleges fogyasztástól. Pontosabb átlaghoz jelöld a tele
+          tankolásokat.
+        {:else}
+          Az átlag csak a teljes adatokkal lezárt, tele tankolások közötti
+          utakból készül; a hiányos és a még le nem zárt szakaszok kimaradnak.
+        {/if}
+      </p>
+    {/if}
     <details class="expense-detail">
       <summary>Autókopás: a futás becsült hatása az értékre</summary>
       <p>
@@ -664,6 +688,7 @@
     {now}
     consumption={totals.consumption}
     fuelPerKm={totals.fuelPerKm}
+    consumptionEstimated={totals.consumptionEstimated}
   />
 
   <section class="card" aria-labelledby="car-log">
@@ -681,8 +706,12 @@
               <p>
                 {item.date}{#if item.odometer !== undefined}
                   {` · Óraállás: ${fmt(item.odometer, 2, 0)} km`}{/if}{#if item.kind === "fuel" && item.km !== null}
-                  {` · Megtett út: ${fmt(item.km, 2, 0)} km`}{/if}{#if item.kind === "fuel" && item.full && item.liters !== null && item.km !== null}
-                  {` · ${fmt((item.liters / item.km) * 100, 2, 0)} l/100 km`}{/if}
+                  {` · Megtett út: ${fmt(item.km, 2, 0)} km`}{/if}{#if item.kind === "fuel" && (item.fullTank ?? item.full)}
+                  · Tele tank{/if}
+                {#if periods.has(item.id)}
+                  {@const period = periods.get(item.id)!}
+                  {` · ${totals.consumptionEstimated ? "Becsült fogyasztás: " : "Fogyasztás: "}${fmt((period.liters / period.km) * 100, 2, 0)} l/100 km (${period.fills} tankolás, ${fmt(period.km, 2, 0)} km)`}
+                {/if}
               </p>
             </div>
             <div class="expense-row-actions">

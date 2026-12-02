@@ -12,11 +12,13 @@
     now,
     consumption,
     fuelPerKm,
+    consumptionEstimated = false,
   }: {
     entries: readonly CarEntry[];
     now: string;
     consumption: number | null;
     fuelPerKm: number | null;
+    consumptionEstimated?: boolean;
   } = $props();
   const reference = { petrol: 7.89, diesel: 6.88 };
   let boundary = $derived(addDays(now, -29));
@@ -79,8 +81,8 @@
 <section class="card" aria-labelledby="car-benchmark">
   <h2 id="car-benchmark">Hol állsz a fogyasztással?</h2>
   <p class="expense-subtitle">
-    Az átlagod az EU-ban vizsgált benzines és dízel autók valós fogyasztása
-    mellett.
+    {consumptionEstimated ? "A becsült átlagod" : "Az átlagod"} az EU-ban vizsgált
+    benzines és dízel autók valós fogyasztása mellett.
   </p>
   {#if consumption !== null}
     <Chart
@@ -89,11 +91,11 @@
       unit="l/100 km"
       digits={2}
       minimumDigits={0}
-      label={`Saját átlag: ${fmt(consumption, 2, 0)} liter száz kilométerenként, az európai benzines és dízel mintával összevetve.`}
+      label={`${consumptionEstimated ? "Becsült saját átlag" : "Saját átlag"}: ${fmt(consumption, 2, 0)} liter száz kilométerenként, az európai benzines és dízel mintával összevetve.`}
       bars={[
         {
-          label: "Saját átlag",
-          short: "Saját átlag",
+          label: consumptionEstimated ? "Becsült saját átlag" : "Saját átlag",
+          short: consumptionEstimated ? "Becsült átlag" : "Saját átlag",
           value: consumption,
           own: true,
         },
@@ -112,8 +114,8 @@
     {/if}
   {:else}
     <p class="empty-state">
-      A saját átlagod akkor jelenik meg, ha naplóztál két tele tankolás között
-      mért utat.
+      A saját átlagodhoz megtett út és tankolt mennyiség szükséges. Két tele
+      tankolás közötti teljes adatokból pontosabb átlagot számolunk.
     </p>
   {/if}
   <p class="field-hint">

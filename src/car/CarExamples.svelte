@@ -1,7 +1,7 @@
 <script lang="ts">
   import Select from "../components/Select.svelte";
   import { fmt, money } from "../lib/format";
-  import type { CarEntry } from "./state";
+  import { fuelUsage, type CarEntry } from "./state";
 
   let { entries }: { entries: readonly CarEntry[] } = $props();
   const examples = {
@@ -51,13 +51,10 @@
   let tripLength = $state<keyof typeof busFares>(20);
   let passengers = $state(1);
   let recorded = $derived.by(() => {
-    let distance = 0;
+    const distance = fuelUsage(entries).distance;
     let fuelPaid = 0;
     for (const item of entries) {
-      if (item.kind === "fuel" && item.km !== null && item.km > 0) {
-        distance += item.km;
-        fuelPaid += item.paid;
-      }
+      if (item.kind === "fuel") fuelPaid += item.paid;
     }
     return { distance, fuelPaid };
   });
@@ -117,8 +114,10 @@
     </output>
     {#if recorded.distance}
       <p class="field-hint">
-        Ezeknél a tankolásoknál <strong>{money(recorded.fuelPaid)}</strong> szerepel
-        a naplóban.
+        Az elmúlt 30 nap tankolásainál összesen <strong
+          >{money(recorded.fuelPaid)}</strong
+        >
+        szerepel a naplóban.
       </p>
     {/if}
     <p class="field-hint">
