@@ -55,7 +55,7 @@
   const nationalLitersPerDay = 37_200 / 366;
 
   function writeReading(item: Reading) {
-    const message = readingError(item, data.readings, now)?.message;
+    const message = readingError(item, data.readings)?.message;
     if (message) return message;
     data.readings = [
       ...data.readings.filter((row) => row.id !== item.id),
@@ -70,7 +70,7 @@
     event.preventDefault();
     if (saving) return;
     const item = { id: uid(), date, value: parseNumber(value) };
-    error = readingError(item, data.readings, now)?.message ?? "";
+    error = readingError(item, data.readings)?.message ?? "";
     if (error) return;
     saving = true;
     try {
@@ -87,7 +87,7 @@
         data = next;
         return true;
       });
-      date = now;
+      date = today();
       value = "";
       draftPhoto = null;
       toast("A vízóraállás bekerült a naplóba.");
@@ -190,7 +190,7 @@
           type="date"
           bind:value={date}
           min="1900-01-01"
-          max={now}
+          max={today()}
           required
           help={{
             what: "A nap, amikor leolvastad az órát. Alapból a mai nap.",
@@ -383,7 +383,7 @@
       if (!disk.save(saved)) return false;
       data = saved;
       draftPhoto = null;
-      date = now;
+      date = today();
       value = error = "";
       return true;
     }}

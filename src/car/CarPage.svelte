@@ -87,7 +87,7 @@
   function reset() {
     draftPhoto = null;
     draftPhotoId = undefined;
-    date = now;
+    date = today();
     paid = km = odometer = liters = unitPrice = name = editing = error = "";
     changed = null;
     full = false;
@@ -421,7 +421,7 @@
               if (!changed) changed = odometer ? "odometer" : km ? "km" : null;
             }
           }
-          max={now}
+          max={today()}
           required
           help={{
             what: "Ezen a napon jelenik meg a költség.",

@@ -81,7 +81,7 @@
   $effect(() => {
     const selectedPoint = point;
     draftPhoto = null;
-    draft = untrack(() => ({ ...selectedPoint.draft }));
+    draft = untrack(() => ({ ...selectedPoint.draft, date: today() }));
     formError = undefined;
   });
   let annualRows = $derived(

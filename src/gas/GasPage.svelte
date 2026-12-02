@@ -39,7 +39,7 @@
   let draftPhoto = $state<Photo | null>(null);
   let photoError = $state("");
   let saving = $state(false);
-  let draft = $state({ ...disk.data.draft }),
+  let draft = $state({ ...disk.data.draft, date: today() }),
     formError = $state<ReturnType<typeof readingError>>();
   let meterInput = $state<HTMLInputElement>();
   let annual = $derived(
@@ -746,7 +746,7 @@
     model = data;
     draftPhoto = null;
     photoError = "";
-    draft = { ...data.draft };
+    draft = { ...data.draft, date: today() };
     formError = undefined;
     return true;
   }}
